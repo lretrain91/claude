@@ -36,13 +36,13 @@
       return;
     }
     $("bpm").innerHTML = `${Math.round(p.bpm)}<small>BPM</small>`;
-    $("feel").textContent = `tempo ${BS.tempoCategory(p.bpm)}` + (p.feeling ? ` · ${p.feeling}` : "");
+    $("feel").textContent = `tempo ${BS.tempoCategory(p.bpm)}` + (p.feeling ? ` · ${p.feeling}` : "") + (p.section ? ` · section ${p.section}` : "");
     const tp = $("to-phrase");
     if (p.phraseSure) {
       $("where-phrase").textContent = `Phrase ${p.phrase}`;
-      $("where-eight").textContent = `8-temps ${p.eight}/4`;
-      tp.textContent = p.toPhrase === 32 ? "début de phrase !" : `prochaine phrase dans ${p.toPhrase}`;
-      tp.className = p.toPhrase <= 8 || p.toPhrase === 32 ? "soon" : "";
+      $("where-eight").textContent = p.tag ? "tag · temps en plus" : `8-temps ${p.eight}/4`;
+      tp.textContent = p.tag ? "" : p.toPhrase === 32 ? "début de phrase !" : `prochaine phrase dans ${p.toPhrase}`;
+      tp.className = !p.tag && (p.toPhrase <= 8 || p.toPhrase === 32) ? "soon" : "";
     } else {
       // Écoute commencée en cours de morceau : le grand 1 se confirme au prochain changement.
       $("where-phrase").textContent = "Phrase ?";
@@ -68,7 +68,7 @@
   let level = 0;
   function loop() {
     raf = requestAnimationFrame(loop);
-    if (!mus || !capture) return;
+    if (!mus || !capture) return renderPlayback();
     renderPosition(mus.now(clockNow() + latency()));
     $("meter").style.width = `${Math.min(100, level * 2500)}%`;
   }
@@ -188,6 +188,7 @@
       if (err.name === "NotAllowedError") return setStatus(kind === "tab" ? "Partage annulé." : "Accès au micro refusé.", true);
       return setStatus(kind === "tab" ? `Impossible de capter l'onglet : ${err.message}` : `Micro indisponible : ${err.message}`, true);
     }
+    clearPlayback();
     clearEvents();
     $("summary").className = "";
 
@@ -305,6 +306,129 @@
   $("tap-one").addEventListener("pointerdown", () => tap(false));
   $("tap-phrase").addEventListener("pointerdown", () => tap(true));
 
+  // ---------- Lecture du fichier analysé ----------
+  // Après l'analyse, le fichier se joue dans l'appli : les comptes, les phrases et la carte suivent
+  // la lecture, à partir des temps calculés sur tout le morceau (calage final, pas d'estimation en direct).
+  const audio = $("audio");
+  let playback = null; // { name, url, beats, moments, cards }
+  const playOffset = () => (Number($("play-offset").value) || 0) / 1000;
+  $("play-offset").value = store.get("mu:playOffset") ?? 0;
+  $("play-offset-v").textContent = `${$("play-offset").value} ms`;
+  $("play-offset").addEventListener("input", e => {
+    $("play-offset-v").textContent = `${e.target.value} ms`;
+    store.set("mu:playOffset", Number(e.target.value));
+  });
+
+  function setupPlayback(file, songs) {
+    clearPlayback();
+    const beats = [], moments = [];
+    for (const m of songs) {
+      m.temps.forEach((b, i) => beats.push({ ...b, T: m.horloge_debut + b.t_s, song: m, i }));
+      for (const ev of m.evenements) {
+        if (BS.KEY_MOMENTS.includes(ev.code)) moments.push({ T: m.horloge_debut + ev.t_s, code: ev.code, label: ev.type });
+      }
+    }
+    if (!beats.length) return;
+    playback = { name: file.name, url: URL.createObjectURL(file), beats, moments, cards: new Map(), last: -1 };
+    audio.src = playback.url;
+    $("player-name").textContent = file.name;
+    $("player-section").textContent = "";
+    $("player").hidden = false;
+  }
+
+  function clearPlayback() {
+    if (!playback) return;
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+    URL.revokeObjectURL(playback.url);
+    playback = null;
+    $("player").hidden = true;
+  }
+
+  // Dernier temps passé à l'instant t (recherche dichotomique).
+  function beatAt(t) {
+    const B = playback.beats;
+    let lo = 0, hi = B.length - 1;
+    if (t < B[0].T) return -1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (B[mid].T <= t) lo = mid; else hi = mid - 1;
+    }
+    return lo;
+  }
+
+  function playbackPosition(t) {
+    const B = playback.beats, i = beatAt(t);
+    if (i < 0) return { i };
+    const b = B[i], n = B[i + 1];
+    const P = 60 / b.song.tempo_bpm;
+    const sameSong = n && n.song === b.song;
+    if (!sameSong && t - b.T > P) return { i: -1 }; // fin du morceau (ou silence entre deux morceaux)
+    const frac = sameSong ? (t - b.T) / Math.max(0.05, n.T - b.T) : (t - b.T) / P;
+    return { i, pos: { bpm: b.song.tempo_bpm, feeling: b.song.feeling, section: b.section, phraseSure: true,
+      phrase: b.phrase, eight: b.huit, count: b.compte, tag: b.tag, frac: Math.min(0.999, frac),
+      toPhrase: (4 - b.huit) * 8 + (8 - b.compte) + 1 } };
+  }
+
+  // Curseur sur la carte du morceau : entoure le temps en cours.
+  function movePlayhead(i) {
+    for (const [song, c] of playback.cards) c.cursor.setAttribute("visibility", "hidden");
+    if (i < 0) return;
+    const b = playback.beats[i], c = playback.cards.get(b.song);
+    const w = c && c.svg.beatXY.get(b.i);
+    if (!w) return;
+    c.cursor.setAttribute("x", w.x - 5);
+    c.cursor.setAttribute("y", w.base - 30);
+    c.cursor.setAttribute("visibility", "visible");
+  }
+
+  function addPlayhead(card, song) {
+    const svg = card.svg;
+    const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    for (const [k, v] of Object.entries({ width: 10, height: 34, rx: 3, fill: "none", stroke: "#ffffff", "stroke-width": 1.5, visibility: "hidden" })) r.setAttribute(k, v);
+    svg.appendChild(r);
+    playback.cards.set(song, { svg, cursor: r });
+    // Un clic sur un temps de la carte place la lecture à cet endroit.
+    svg.style.cursor = "pointer";
+    svg.addEventListener("click", e => {
+      const pt = svg.createSVGPoint();
+      pt.x = e.clientX; pt.y = e.clientY;
+      const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+      let best = null, bestD = Infinity;
+      for (const [i, w] of svg.beatXY) {
+        const d = Math.abs(w.x - p.x) + 2 * Math.abs(w.base - 12 - p.y);
+        if (d < bestD) { bestD = d; best = i; }
+      }
+      if (best == null || bestD > 30) return;
+      audio.currentTime = Math.max(0, song.horloge_debut + song.temps[best].t_s - 0.02);
+      if (audio.paused) audio.play().catch(() => {});
+    });
+  }
+
+  let shownMoment = null;
+  function renderPlayback() {
+    if (!playback || capture) return;
+    if (audio.paused && audio.currentTime === 0) { if (playback.last !== -2) { renderPosition(null); movePlayhead(-1); playback.last = -2; } return; }
+    const t = audio.currentTime - playOffset();
+    const { i, pos } = playbackPosition(t);
+    renderPosition(pos || null);
+    if (i !== playback.last) { movePlayhead(i); playback.last = i; }
+    $("player-section").textContent = pos ? (pos.tag ? "tag" : `P${pos.phrase} · ${pos.eight}/4 · section ${pos.section}`) : "";
+    // Moment clé (break, drop…) affiché pendant 2 s.
+    const mo = playback.moments.filter(m => m.T <= t && t - m.T < 2).pop() || null;
+    if (mo !== shownMoment) {
+      shownMoment = mo;
+      if (mo) { $("status").innerHTML = ""; const b = el("span", "moment", mo.label); b.style.color = (BS.MOMENT_MARKS[mo.code] || {}).color || ""; $("status").appendChild(b); $("status").className = ""; }
+      else setStatus("");
+    }
+  }
+
+  function playHere() {
+    $("player").scrollIntoView({ behavior: "smooth", block: "center" });
+    audio.play().catch(() => {});
+  }
+
   // ---------- Analyse d'un fichier ----------
   $("pick-file").addEventListener("click", () => $("file").click());
   $("file").addEventListener("change", async e => {
@@ -312,6 +436,7 @@
     e.target.value = "";
     if (!f || capture) return;
     const ctx = audioCtx();
+    clearPlayback();
     clearEvents();
     $("summary").className = "";
     try {
@@ -320,7 +445,10 @@
       const an = newAnalyzer(BS.HOP / buffer.sampleRate);
       await BS.analyzeBuffer(buffer, an, p => setStatus(`Analyse… ${Math.round(p * 100)} %`));
       setStatus("");
-      showSummary(an.finish(), f.name);
+      const songs = an.finish();
+      setupPlayback(f, songs);
+      showSummary(songs, f.name);
+      if (playback) setStatus("Analyse terminée. Lance la lecture : les comptes et la carte suivent le morceau.");
     } catch (err) {
       console.error(err);
       setStatus(`Impossible d'analyser ce fichier : ${err.message}`, true);
@@ -415,6 +543,13 @@
         }
       });
       card.appendChild(b);
+      if (playback && source === playback.name) {
+        addPlayhead(card, m);
+        const p = el("button", "btn primary small", "▶ Écouter le morceau ici");
+        p.style.marginLeft = "8px";
+        p.addEventListener("click", playHere);
+        card.appendChild(p);
+      }
       box.appendChild(card);
     }
 

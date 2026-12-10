@@ -117,6 +117,13 @@
   .btn.small { min-height: 0; padding: 8px 12px; font-size: 14px; margin-top: 12px; }
   #live-map .song { margin-top: 14px; }
   .export { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  /* Lecture du fichier analysé */
+  .player { margin-top: 14px; background: var(--panel2); border-radius: 12px; padding: 10px 12px; }
+  .player[hidden] { display: none; }
+  .player-head { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+  .player-head b { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .player audio { width: 100%; display: block; }
+  .moment { font-weight: 700; }
   pre { white-space: pre-wrap; font-size: 12px; color: var(--muted); background: var(--panel2); border-radius: 10px; padding: 10px; max-height: 320px; overflow: auto; }
 </style>
 </head>
@@ -147,11 +154,17 @@
       <button class="btn huit-btn file-row" id="tap-grand" hidden disabled>Grand 1</button>
       <button class="btn ghost file-row" id="pick-file">Analyser un fichier audio</button>
     </div>
+    <div class="player" id="player" hidden>
+      <div class="player-head"><b id="player-name"></b><span id="player-section"></span></div>
+      <audio id="audio" controls preload="auto"></audio>
+    </div>
     <details class="settings">
       <summary>Réglages</summary>
       <label>Latence <input type="range" id="latency" min="0" max="300" step="10" value="60"> <span id="latency-v">60 ms</span></label>
+      <label>Décalage en lecture <input type="range" id="play-offset" min="-100" max="400" step="10" value="0"> <span id="play-offset-v">0 ms</span></label>
       <p>Si les comptes s'affichent en retard ou en avance sur ce que tu entends, ajuste la latence.
       « Taper le 1 » : tape pile sur un 1 pour recaler les comptes. « Début de phrase » : tape sur le 1 qui ouvre une phrase.
+      « Décalage en lecture » : pour un fichier joué dans l'appli, augmente-le si les comptes arrivent avant le son (casque Bluetooth, par exemple).
       Les tags (phrase rallongée) sont détectés quand la musique repart après un break ailleurs que sur un 1 ; les comptes se recalent alors tout seuls.</p>
     </details>
     <div id="learn" class="learn" hidden>

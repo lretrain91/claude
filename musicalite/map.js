@@ -119,6 +119,7 @@
       t.appendChild(node("title", {}, `${mmss(ev.t_s)} · ${ev.type}${ev.position ? " · " + ev.position : ""}`));
       svg.appendChild(t);
     }
+    svg.beatXY = where; // pour le curseur de lecture
     return svg;
   };
 
