@@ -27,7 +27,9 @@
   <p>Glisse ici un ou plusieurs fichiers « données d'apprentissage » exportés par Musicalité.
   L'empreinte rythmique enregistrée est rejouée dans la version actuelle de l'analyse, puis comparée à tes taps
   (chaque temps tapé avec le numéro du 8-temps de la phrase : 1, 2, 3, 4, puis 1… ; un changement de chiffre
-  marque un 1, le retour à 1 un grand 1).</p>
+  marque un 1, le retour à 1 un grand 1).
+  En mode léger (seulement les grands 1 de phrase), seuls les endroits tapés sont évalués : les phrases
+  non tapées ne comptent ni pour ni contre l'analyse.</p>
   <div class="drop" id="drop">Déposer les fichiers .json.gz / .json ici, ou cliquer pour choisir</div>
   <input type="file" id="file" accept=".gz,.json,application/json,application/gzip" multiple hidden>
   <div id="out"></div>
@@ -73,10 +75,13 @@
         prev = tap;
       } else taps.push(tap);
     }
-    const res = { songs, taps: data.taps.length, temps: [0, 0], un: [0, 0], grand: [0, 0], huit: [0, 0], ecarts: [] };
+    // Mode léger : uniquement des grands 1 (bouton/touche dédiés), aucun temps tapé.
+    const leger = data.mode === "grands1" || (!taps.some(t => t.type === "temps") && taps.some(t => t.type === "grand1"));
+    const res = { songs, leger, taps: data.taps.length, temps: [0, 0], un: [0, 0], grand: [0, 0], huit: [0, 0], ecarts: [],
+      sousGrand: {}, horsMusique: 0 };
     for (const tap of taps) {
       const b = nearest(tap.t);
-      if (!b || Math.abs(b.abs - tap.t) > b.P / 2) continue; // tap hors musique analysée
+      if (!b || Math.abs(b.abs - tap.t) > b.P / 2) { if (tap.type === "grand1") res.horsMusique++; continue; } // tap hors musique analysée
       const d = tap.t - b.abs;
       res.ecarts.push(d * 1000);
       if (tap.type === "temps") {
@@ -84,7 +89,12 @@
         if (tap.huit && !b.tag) { res.huit[1]++; if (b.huit === tap.huit) res.huit[0]++; }
       }
       if (tap.type === "1") { res.un[1]++; if (!b.tag && b.compte === 1) res.un[0]++; }
-      if (tap.type === "grand1") { res.grand[1]++; if (!b.tag && b.compte === 1 && b.huit === 1) res.grand[0]++; }
+      if (tap.type === "grand1") {
+        res.grand[1]++; if (!b.tag && b.compte === 1 && b.huit === 1) res.grand[0]++;
+        // Où l'analyse place-t-elle ce temps dans sa phrase (1 à 32, ou tag) ?
+        const k = b.tag ? "tag" : (b.huit - 1) * 8 + b.compte;
+        res.sousGrand[k] = (res.sousGrand[k] || 0) + 1;
+      }
     }
     res.latence = median(res.ecarts);
     // Tempo tapé (médiane des écarts entre taps de temps consécutifs) vs tempo trouvé.
@@ -98,13 +108,20 @@
     const card = document.createElement("div");
     card.className = "card";
     const cls = (a, b) => (b ? (a / b >= 0.8 ? "good" : a / b < 0.5 ? "bad" : "") : "");
-    card.innerHTML = `<h2></h2><table>
-      <tr><td>Tempo trouvé / tapé</td><td>${r.songs.map(m => Math.round(m.tempo_bpm)).join(", ") || "—"} / ${r.tempoTape ? Math.round(r.tempoTape) : "—"} BPM</td></tr>
-      <tr><td>Temps tapés tombant sur un temps trouvé (±70 ms)</td><td class="${cls(...r.temps)}">${pct(...r.temps)} (${r.temps[1]})</td></tr>
-      <tr><td>« 1 » tapés tombant sur un 1 trouvé</td><td class="${cls(...r.un)}">${pct(...r.un)} (${r.un[1]})</td></tr>
-      <tr><td>Grands 1 tapés tombant sur un grand 1 trouvé</td><td class="${cls(...r.grand)}">${pct(...r.grand)} (${r.grand[1]})</td></tr>
-      <tr><td>Temps tapés dans le même 8-temps de la phrase</td><td class="${cls(...r.huit)}">${pct(...r.huit)} (${r.huit[1]})</td></tr>
-      <tr><td>Décalage médian de tes taps (latence de réaction)</td><td>${Math.round(r.latence)} ms</td></tr>
+    const row = (label, [a, b]) => (b ? `<tr><td>${label}</td><td class="${cls(a, b)}">${pct(a, b)} (${b})</td></tr>` : "");
+    const tempo = r.songs.map(m => Math.round(m.tempo_bpm)).join(", ") || "—";
+    // Positions trouvées sous les grands 1 tapés, la plus fréquente d'abord (1 = grand 1 trouvé).
+    const sous = Object.entries(r.sousGrand).sort((a, b) => b[1] - a[1])
+      .map(([k, n]) => `${k === "tag" ? "tag" : k === "1" ? "1 (grand 1)" : k} ×${n}`).join(" · ");
+    card.innerHTML = `<h2></h2>${r.leger ? `<p>Mode léger : seuls tes grands 1 sont évalués.</p>` : ""}<table>
+      <tr><td>Tempo trouvé${r.leger ? "" : " / tapé"}</td><td>${tempo}${r.leger ? "" : ` / ${r.tempoTape ? Math.round(r.tempoTape) : "—"}`} BPM</td></tr>
+      ${row("Temps tapés tombant sur un temps trouvé (±70 ms)", r.temps)}
+      ${row("« 1 » tapés tombant sur un 1 trouvé", r.un)}
+      ${row("Grands 1 tapés tombant sur un grand 1 trouvé", r.grand)}
+      ${sous ? `<tr><td>Temps de la phrase trouvé sous tes grands 1 (1 à 32)</td><td>${sous}</td></tr>` : ""}
+      ${r.horsMusique ? `<tr><td>Grands 1 tapés hors de la musique analysée (ignorés)</td><td>${r.horsMusique}</td></tr>` : ""}
+      ${row("Temps tapés dans le même 8-temps de la phrase", r.huit)}
+      ${r.ecarts.length ? `<tr><td>Décalage médian de tes taps (latence de réaction)</td><td>${Math.round(r.latence)} ms</td></tr>` : ""}
     </table><pre></pre>`;
     card.querySelector("h2").textContent = `${name} — ${data.source}, ${Math.round(data.frames.length * data.frameDur)} s, ${r.taps} taps`;
     card.querySelector("pre").textContent = BS.summaryText(r.songs);
