@@ -122,7 +122,10 @@
       // Pas de comptes tant qu'on n'entend pas un rythme franc (bruit de la pièce, voix…).
       if (s.grid) {
         if (s.tempo.weak || !s.tempo.bar) {
-          if ((s.lostFor += 0.5) > 6) this.endSong(); // plus de rythme depuis 6 s : la musique s'est arrêtée
+          // Plus de rythme depuis 6 s : la musique s'est arrêtée… sauf si le son reste au niveau du
+          // morceau (passage sans batterie, break un peu long) : on attend alors 20 s avant de conclure.
+          s.lostFor += 0.5;
+          if (s.lostFor > 20 || (s.lostFor > 6 && this.levelDropped(s, now))) { this.endSong(); return; }
           if (!s.tempo.bar) return;
         } else s.lostFor = 0;
       } else {
@@ -157,7 +160,10 @@
           g.next += 0.35 * diff;
           g.P = 0.8 * g.P + 0.2 * P;
           g.miss = 0;
-        } else if (++g.miss >= 3) {
+        } else if (++g.miss >= (Math.abs(P - g.P) / g.P >= 0.04 && g.k >= 64 ? 16 : 3)) {
+          // Une fois le morceau bien lancé, un changement de tempo doit durer ~8 s pour être suivi :
+          // pendant un break ou un passage plus léger, l'estimation part souvent vers un faux tempo
+          // (4/3 ou 3/4 du vrai) et ferait gagner ou perdre des temps au compte.
           g.next += diff;
           g.P = P;
           g.miss = 0;
@@ -168,6 +174,14 @@
         this.emit(s, "tempo", now, null, `${Math.round(bpm)} BPM · ${BS.tempoCategory(bpm)}` + (s.bpmShown ? ` (avant ${Math.round(s.bpmShown)})` : ""));
         s.bpmShown = bpm;
       }
+    }
+
+    // Le son est-il retombé nettement sous le niveau habituel du morceau (3 dernières secondes) ?
+    levelDropped(s, now) {
+      const recent = s.frames.filter(x => x.t >= now - 3);
+      if (!recent.length || s.log.length < 16) return true;
+      const lvl = mean(recent.map(x => x.e[0] + x.e[1] + x.e[2] + x.e[3]));
+      return lvl < 0.4 * median(s.log.slice(-256).map(b => b.Et));
     }
 
     region(s, k) {
@@ -305,7 +319,7 @@
           jump.push(lg(avgEt(i, i + 4), avgEt(i - 6, i - 2)));
         } else { nov.push(0); jump.push(0); }
         pitch.push(i > 0 ? 2 * lg(L[i].Z[0], L[i - 1].Z[0]) + lg(L[i].Z[1], L[i - 1].Z[1]) : 0);
-        acc.push(L[i].low + L[i].high);
+        acc.push(L[i].low); // grosse caisse : la caisse claire et le charley marquent plutôt 2 et 4
         fill.push(i >= 2 ? Math.max(0, L[i - 1].n + L[i - 2].n - 2 * nMed) : 0);
         back.push(L[i].low - L[i].mid);
       }
@@ -333,6 +347,17 @@
         }
         return sc;
       };
+      // Temps forts (1 et 3) ou temps faibles (2 et 4) : on en juge seulement sur des indices de temps
+      // à temps (grosse caisse, montée de la basse, changement de notes, alternance grosse caisse /
+      // caisse claire). Les changements (breaks, fills, sections) tombent souvent un temps à côté
+      // (levée, reprise en avance) : ils servent à départager le 1 du 3 et à placer le grand 1.
+      const R = norm(L.map((b, i) => (i > 0 && b.E[0] > 0 && L[i - 1].E[0] > 0 ? Math.max(0, Math.log(b.E[0] / L[i - 1].E[0])) : 0)));
+      const barSc = [0, 0, 0, 0];
+      for (let i = 0; i < n; i++) for (let o4 = 0; o4 < 4; o4++) {
+        const r = mod(L[i].k - o4, 4);
+        barSc[o4] += (r === 0 ? A[i] + H[i] + R[i] : 0) + (r % 2 === 0 ? 0.6 : -0.6) * K[i];
+      }
+      const bar = barSc.indexOf(Math.max(...barSc));
       // A priori : si on a entendu l'entrée de la musique, elle se fait presque toujours sur un
       // grand 1. Elle compte comme le plus gros changement du morceau, sans plus : si l'écoute a
       // commencé en cours de morceau, les autres indices l'emportent.
@@ -342,9 +367,11 @@
       const clean = part.kStart === 0 ? s.cleanStart : true;
       const cands = [];
       for (let o = 0; o < 32; o++) {
-        if (manual && s.manualOne != null && mod(o, 8) !== mod(s.manualOne, 8)) continue;
+        if (manual && s.manualOne != null) { if (mod(o, 8) !== mod(s.manualOne, 8)) continue; }
+        else if (mod(o - bar, 2) !== 0) continue;
+        // L'entrée de la musique se fait sur un grand 1, ou juste avant (levée de 1 à 3 temps).
         const r0 = mod(L[0].k - o, 32);
-        const prior = clean ? (r0 === 0 ? 3 : r0 % 8 === 0 ? 1 : 0) * maxB : 0;
+        const prior = clean ? (r0 === 0 || r0 >= 29 ? 3 : r0 % 8 === 0 || r0 % 8 >= 5 ? 1 : 0) * maxB : 0;
         cands.push({ o, sc: score(o) + prior });
       }
       cands.sort((a, b) => b.sc - a.sc);
