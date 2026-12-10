@@ -131,8 +131,8 @@
     if (!rec || !capture) return;
     rec.taps.push(huit ? { t: +clockNow().toFixed(3), type, huit } : { t: +clockNow().toFixed(3), type });
     const beats = rec.taps.filter(x => x.type === "temps").length;
-    const phrases = rec.taps.filter((x, i) => x.huit === 1 && i > 0 && rec.taps[i - 1].huit === 4).length;
-    $("tap-count").textContent = `Taps : ${beats} temps · ${phrases} grands 1`;
+    const phrases = rec.taps.filter((x, i) => x.type === "grand1" || (x.huit === 1 && i > 0 && rec.taps[i - 1].huit === 4)).length;
+    $("tap-count").textContent = beats ? `Taps : ${beats} temps · ${phrases} grands 1` : `Taps : ${phrases} grands 1`;
     const el = $("tap-flash");
     el.textContent = flash;
     el.classList.remove("on"); void el.offsetWidth; el.classList.add("on");
@@ -151,6 +151,33 @@
     recordTap("temps", n, grand ? "GRAND 1" : `1 (${n}/4)`);
     mus.tapOne(now + latency(), grand);
   }
+
+  // Mode de saisie pour l'apprentissage : « temps » (chaque temps, touches 1 à 4) ou
+  // « grands1 » (mode léger : seulement le grand 1 de chaque phrase, quand on en est sûr).
+  let tapMode = store.get("mu:tapMode") === "grands1" ? "grands1" : "temps";
+  function applyTapMode() {
+    const light = tapMode === "grands1";
+    document.querySelectorAll('input[name="tap-mode"]').forEach(r => (r.checked = r.value === tapMode));
+    document.querySelector(".huit-row").hidden = light;
+    $("tap-grand").hidden = !light;
+    $("learn-temps").hidden = light;
+    $("learn-grands1").hidden = !light;
+    if (rec) rec.mode = tapMode;
+  }
+  document.querySelectorAll('input[name="tap-mode"]').forEach(r => r.addEventListener("change", () => {
+    tapMode = r.value;
+    store.set("mu:tapMode", tapMode);
+    applyTapMode();
+    r.blur();
+  }));
+  applyTapMode();
+
+  function tapGrand() {
+    if (!mus || !capture) return;
+    recordTap("grand1", null, "GRAND 1");
+    mus.tapOne(clockNow() + latency(), true);
+  }
+  $("tap-grand").addEventListener("pointerdown", tapGrand);
 
   async function startListening(kind = "mic") {
     let cap;
@@ -185,7 +212,7 @@
       if (mus) mus.push(f); else pending.push(f);
     };
     rec = { version: 1, source: kind === "tab" ? "onglet" : "micro", date: new Date().toISOString(),
-      frameDur: null, frames: [], taps: [] };
+      mode: tapMode, frameDur: null, frames: [], taps: [] };
     try {
       // Lecture directe du micro si possible (aucun son produit par la page), sinon moteur audio.
       capture = await BS.openMicFrames(cap.stream, onFrame);
@@ -208,6 +235,7 @@
     $("tap-one").disabled = $("tap-phrase").disabled = false;
     document.querySelectorAll(".huit-btn").forEach(b => (b.disabled = false));
     lastHuit = null;
+    applyTapMode();
     $("pick-file").disabled = true;
     $("listen-tab").hidden = true;
     $("learn").hidden = false;
@@ -249,11 +277,20 @@
   // phrase (1 pour le premier, 2 pour le deuxième…). Espace = un temps sans savoir où on en est.
   window.addEventListener("keydown", e => {
     if (!capture || e.repeat) return;
+    if (tapMode === "grands1") {
+      // Mode léger : Espace, Entrée ou 1 = grand 1.
+      if (/^(Space|Enter|NumpadEnter|Digit1|Numpad1)$/.test(e.code)) {
+        e.preventDefault();
+        if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+        tapGrand();
+      }
+      return;
+    }
     const m = /^(?:Digit|Numpad)([1-4])$/.exec(e.code);
     if (m) { e.preventDefault(); tapHuit(+m[1]); }
     else if (e.code === "Space") { e.preventDefault(); recordTap("temps"); }
   });
-  document.querySelectorAll(".huit-btn").forEach(b => b.addEventListener("pointerdown", () => tapHuit(+b.dataset.h)));
+  document.querySelectorAll(".huit-btn[data-h]").forEach(b => b.addEventListener("pointerdown", () => tapHuit(+b.dataset.h)));
 
   function tap(phraseStart) {
     if (!mus || !capture) return;

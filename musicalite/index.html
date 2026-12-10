@@ -59,7 +59,10 @@
   .learn { margin-top: 12px; font-size: 13px; color: var(--muted); line-height: 1.5; background: var(--panel2); border-radius: 10px; padding: 10px 12px; }
   .learn b { color: var(--text); }
   .huit-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .huit-row[hidden] { display: none; }
   .huit-btn { font-size: 20px; font-weight: 800; }
+  .mode-row { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin-bottom: 6px; }
+  .mode-row label { display: flex; align-items: center; gap: 4px; cursor: pointer; color: var(--text); }
   kbd { background: var(--bg); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; font-size: 12px; color: var(--text); }
   .tap-row { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; color: var(--text); }
   .tap-flash { font-weight: 800; color: var(--accent); opacity: 0; }
@@ -141,6 +144,7 @@
         <button class="btn huit-btn" data-h="1" disabled>1</button><button class="btn huit-btn" data-h="2" disabled>2</button>
         <button class="btn huit-btn" data-h="3" disabled>3</button><button class="btn huit-btn" data-h="4" disabled>4</button>
       </div>
+      <button class="btn huit-btn file-row" id="tap-grand" hidden disabled>Grand 1</button>
       <button class="btn ghost file-row" id="pick-file">Analyser un fichier audio</button>
     </div>
     <details class="settings">
@@ -151,10 +155,16 @@
       Les tags (phrase rallongée) sont détectés quand la musique repart après un break ailleurs que sur un 1 ; les comptes se recalent alors tout seuls.</p>
     </details>
     <div id="learn" class="learn" hidden>
-      <div><b>Apprentissage</b> — tape <b>chaque temps</b> avec le numéro du 8-temps de la phrase :
+      <div class="mode-row"><b>Apprentissage</b>
+        <label><input type="radio" name="tap-mode" value="temps"> chaque temps</label>
+        <label><input type="radio" name="tap-mode" value="grands1"> seulement les grands 1</label></div>
+      <div id="learn-temps">Tape <b>chaque temps</b> avec le numéro du 8-temps de la phrase :
       <kbd>1</kbd> pendant les 8 premiers temps, <kbd>2</kbd> pendant les 8 suivants, puis <kbd>3</kbd>, <kbd>4</kbd>, et <kbd>1</kbd> à nouveau
       (ou les boutons 1 à 4). <kbd>Espace</kbd> si tu ne sais pas où tu en es.
       En fin d'écoute, télécharge les « données d'apprentissage » et envoie-les.</div>
+      <div id="learn-grands1" hidden>Mode léger : tape <b>seulement le grand 1</b> de chaque phrase
+      (<kbd>Espace</kbd>, <kbd>Entrée</kbd> ou le bouton « Grand 1 »), quand tu en es sûr ; saute les phrases dont tu doutes.
+      Seuls les endroits tapés sont évalués. En fin d'écoute, télécharge les « données d'apprentissage » et envoie-les.</div>
       <div class="tap-row"><span id="tap-count"></span><span id="tap-flash" class="tap-flash"></span></div>
     </div>
     <p id="status"></p>

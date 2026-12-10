@@ -44,6 +44,9 @@ la musique continue de jouer normalement). Pendant l'écoute, tape **chaque temp
 numéro du 8-temps de la phrase : **1** pendant les 8 premiers temps, **2** pendant les 8 suivants,
 puis **3**, **4**, et **1** à nouveau (Espace si tu ne sais pas où tu en es). Chaque changement de
 chiffre marque un 1, chaque retour à 1 un grand 1 ; les comptes affichés se recalent dessus.
+Plus léger : choisis « seulement les grands 1 » dans le panneau Apprentissage et tape
+uniquement le grand 1 des phrases dont tu es sûr (**Espace**, **Entrée** ou le bouton **Grand 1**) ;
+seuls les endroits tapés sont évalués.
 En fin d'écoute, « Données d'apprentissage » télécharge un fichier (empreinte rythmique +
 taps, sans l'audio) à déposer dans le dossier `apprentissage/` du dépôt.
 `outils/evaluer.html` compare l'analyse à tes taps.
